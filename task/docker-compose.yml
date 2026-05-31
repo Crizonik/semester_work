@@ -1,0 +1,67 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - soa-net
+
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: gateway
+    ports:
+      - "8080:8080"
+    environment:
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - soa-net
+    restart: unless-stopped
+
+  lookup-worker:
+    build:
+      context: ./lookup_worker
+      dockerfile: Dockerfile
+    environment:
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./breached_hashes.txt:/data/breached_hashes.txt:ro
+    depends_on:
+      - redis
+    networks:
+      - soa-net
+    restart: unless-stopped
+    deploy:
+      replicas: 2
+
+  audit-consumer:
+    build:
+      context: ./audit_consumer
+      dockerfile: Dockerfile
+    container_name: audit-consumer
+    ports:
+      - "8081:8081"
+    environment:
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - audit_logs:/app/logs
+    depends_on:
+      - redis
+    networks:
+      - soa-net
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  audit_logs:
+
+networks:
+  soa-net:
+    driver: bridge
